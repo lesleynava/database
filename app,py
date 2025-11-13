@@ -1,15 +1,72 @@
 from flask import Flask, render_template
+import sqlite3
 
 app = Flask(__name__)
-app.secret_key = 'your_secret_key_here'  # Will be changed in production
+app.secret_key = 'your_secret_key_here'
+
+def get_db_connection():
+    """Create and return a database connection"""
+    conn = sqlite3.connect('test.db')
+    conn.row_factory = sqlite3.Row  # This enables name-based access to columns
+    return conn
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    conn = get_db_connection()
+    
+    # Get basic counts for dashboard
+    customer_count = conn.execute('SELECT COUNT(*) as count FROM customers').fetchone()['count']
+    employee_count = conn.execute('SELECT COUNT(*) as count FROM employees').fetchone()['count']
+    order_count = conn.execute('SELECT COUNT(*) as count FROM orders').fetchone()['count']
+    menu_count = conn.execute('SELECT COUNT(*) as count FROM menu_items').fetchone()['count']
+    
+    conn.close()
+    
+    return render_template('index.html', 
+                         customer_count=customer_count,
+                         employee_count=employee_count,
+                         order_count=order_count,
+                         menu_count=menu_count)
 
 @app.route('/login')
 def login():
     return render_template('login.html')
+
+@app.route('/customers')
+def customers():
+    conn = get_db_connection()
+    customers = conn.execute('SELECT * FROM customers ORDER BY last_name, first_name').fetchall()
+    conn.close()
+    return render_template('customers.html', customers=customers)
+
+@app.route('/employees')
+def employees():
+    conn = get_db_connection()
+    employees = conn.execute('SELECT * FROM employees ORDER BY role, last_name, first_name').fetchall()
+    conn.close()
+    return render_template('employees.html', employees=employees)
+
+@app.route('/menu')
+def menu():
+    conn = get_db_connection()
+    menu_items = conn.execute('SELECT * FROM menu_items ORDER BY category, item_name').fetchall()
+    conn.close()
+    return render_template('menu.html', menu_items=menu_items)
+
+@app.route('/orders')
+def orders():
+    conn = get_db_connection()
+    orders = conn.execute('''
+        SELECT o.*, 
+               c.first_name || ' ' || c.last_name AS customer_name,
+               e.first_name || ' ' || e.last_name AS employee_name
+        FROM orders o
+        LEFT JOIN customers c ON o.customer_id = c.customer_id
+        LEFT JOIN employees e ON o.employee_id = e.employee_id
+        ORDER BY o.order_timestamp DESC
+    ''').fetchall()
+    conn.close()
+    return render_template('orders.html', orders=orders)
 
 if __name__ == '__main__':
     app.run(debug=True)
