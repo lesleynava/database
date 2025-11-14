@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="login-container">
+    <div class="login-form">
+        <h2>Login to Restaurant Manager</h2>
+        <p class="login-info">Use one of the demo accounts: admin, manager, or staff (password: 'password')</p>
+        
+        <form method="POST">
+            <div class="form-group">
+                <label for="username">Username:</label>
+                <input type="text" id="username" name="username" required>
+            </div>
+            <div class="form-group">
+                <label for="password">Password:</label>
+                <input type="password" id="password" name="password" required>
+            </div>
+            <button type="submit" class="btn btn-primary">Login</button>
+        </form>
+
+        <div class="demo-accounts">
+            <h3>Demo Accounts:</h3>
+            <ul>
+                <li><strong>admin</strong> - Full access</li>
+                <li><strong>manager</strong> - Management access</li>
+                <li><strong>staff</strong> - Staff access</li>
+                <li><strong>Password for all:</strong> password</li>
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}
