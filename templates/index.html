@@ -7,11 +7,34 @@
         <p>Welcome to Restaurant Management System</p>
     </div>
     
-    <div class="dashboard-placeholder">
-        <div class="placeholder-card">
-            <h3>Coming Soon</h3>
-            <p>Dashboard statistics and recent orders will be displayed here.</p>
+    <div class="stats-grid">
+        <div class="stat-card">
+            <h3>{{ customer_count }}</h3>
+            <p>Total Customers</p>
         </div>
+        <div class="stat-card">
+            <h3>{{ employee_count }}</h3>
+            <p>Employees</p>
+        </div>
+        <div class="stat-card">
+            <h3>{{ order_count }}</h3>
+            <p>Orders</p>
+        </div>
+        <div class="stat-card">
+            <h3>{{ menu_count }}</h3>
+            <p>Menu Items</p>
+        </div>
+    </div>
+    
+    <div class="recent-activity">
+        <h2>Database Ready</h2>
+        <p>The database has been initialized with sample data including:</p>
+        <ul>
+            <li>{{ customer_count }} customers</li>
+            <li>{{ employee_count }} employees</li>
+            <li>{{ menu_count }} menu items</li>
+            <li>{{ order_count }} sample orders</li>
+        </ul>
     </div>
 </div>
 {% endblock %}
