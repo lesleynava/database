@@ -1,145 +1,73 @@
-from flask import Flask, render_template, request, redirect, url_for, flash, session
-import sqlite3
-import hashlib
-from functools import wraps
+{% extends "base.html" %}
 
-app = Flask(__name__)
-app.secret_key = 'your_secret_key_here'
+{% block content %}
+<h1 class="mb-4">Coffee Shop Dashboard</h1>
 
-# Hardcoded users for demonstration
-USERS = {
-    'admin': {
-        'password': '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',  # 'password' hashed
-        'role': 'admin'
-    },
-    'manager': {
-        'password': '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',  # 'password' hashed
-        'role': 'manager'
-    },
-    'staff': {
-        'password': '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',  # 'password' hashed
-        'role': 'staff'
-    }
-}
+<div class="row mb-4">
+    {% for count in counts %}
+    <div class="col-md-3 mb-3">
+        <div class="card stat-card text-white bg-primary">
+            <div class="card-body">
+                <h5 class="card-title">{{ count.table_name|title }}</h5>
+                <h2 class="card-text">{{ count.count }}</h2>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
 
-def get_db_connection():
-    """Create and return a database connection"""
-    conn = sqlite3.connect('test.db')
-    conn.row_factory = sqlite3.Row
-    return conn
-
-def hash_password(password):
-    """Hash password using SHA-256"""
-    return hashlib.sha256(password.encode()).hexdigest()
-
-def login_required(f):
-    """Decorator to require login for routes"""
-    @wraps(f)
-    def decorated_function(*args, **kwargs):
-        if 'user' not in session:
-            flash('Please log in to access this page.', 'error')
-            return redirect(url_for('login'))
-        return f(*args, **kwargs)
-    return decorated_function
-
-def admin_required(f):
-    """Decorator to require admin role for routes"""
-    @wraps(f)
-    def decorated_function(*args, **kwargs):
-        if 'user' not in session or session.get('role') != 'admin':
-            flash('Admin access required.', 'error')
-            return redirect(url_for('index'))
-        return f(*args, **kwargs)
-    return decorated_function
-
-@app.route('/login', methods=['GET', 'POST'])
-def login():
-    # If user is already logged in, redirect to index
-    if 'user' in session:
-        return redirect(url_for('index'))
+<div class="row">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h5>Recent Orders</h5>
+            </div>
+            <div class="card-body">
+                {% if recent_orders %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Order ID</th>
+                                <th>Time</th>
+                                <th>Customer</th>
+                                <th>Employee</th>
+                                <th>Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for order in recent_orders %}
+                            <tr>
+                                <td><a href="{{ url_for('order_details', order_id=order.order_id) }}">#{{ order.order_id }}</a></td>
+                                <td>{{ order.order_timestamp }}</td>
+                                <td>{{ order.customer_name }}</td>
+                                <td>{{ order.employee_name }}</td>
+                                <td>${{ "%.2f"|format(order.total_amount) }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted">No recent orders found.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
     
-    if request.method == 'POST':
-        username = request.form['username']
-        password = request.form['password']
-        hashed_password = hash_password(password)
-        
-        # Check if user exists and password matches
-        if username in USERS and USERS[username]['password'] == hashed_password:
-            session['user'] = username
-            session['role'] = USERS[username]['role']
-            flash(f'Welcome back, {username}!', 'success')
-            return redirect(url_for('index'))
-        else:
-            flash('Invalid username or password', 'error')
-    
-    return render_template('login.html')
-
-@app.route('/logout')
-def logout():
-    session.clear()
-    flash('You have been logged out successfully.', 'success')
-    return redirect(url_for('login'))
-
-@app.route('/')
-@login_required
-def index():
-    conn = get_db_connection()
-    
-    # Get basic counts for dashboard
-    customer_count = conn.execute('SELECT COUNT(*) as count FROM customers').fetchone()['count']
-    employee_count = conn.execute('SELECT COUNT(*) as count FROM employees').fetchone()['count']
-    order_count = conn.execute('SELECT COUNT(*) as count FROM orders').fetchone()['count']
-    menu_count = conn.execute('SELECT COUNT(*) as count FROM menu_items').fetchone()['count']
-    
-    conn.close()
-    
-    return render_template('index.html', 
-                         customer_count=customer_count,
-                         employee_count=employee_count,
-                         order_count=order_count,
-                         menu_count=menu_count,
-                         username=session.get('user'),
-                         role=session.get('role'))
-
-@app.route('/customers')
-@login_required
-def customers():
-    conn = get_db_connection()
-    customers = conn.execute('SELECT * FROM customers ORDER BY last_name, first_name').fetchall()
-    conn.close()
-    return render_template('customers.html', customers=customers)
-
-@app.route('/employees')
-@login_required
-def employees():
-    conn = get_db_connection()
-    employees = conn.execute('SELECT * FROM employees ORDER BY role, last_name, first_name').fetchall()
-    conn.close()
-    return render_template('employees.html', employees=employees)
-
-@app.route('/menu')
-@login_required
-def menu():
-    conn = get_db_connection()
-    menu_items = conn.execute('SELECT * FROM menu_items ORDER BY category, item_name').fetchall()
-    conn.close()
-    return render_template('menu.html', menu_items=menu_items)
-
-@app.route('/orders')
-@login_required
-def orders():
-    conn = get_db_connection()
-    orders = conn.execute('''
-        SELECT o.*, 
-               c.first_name || ' ' || c.last_name AS customer_name,
-               e.first_name || ' ' || e.last_name AS employee_name
-        FROM orders o
-        LEFT JOIN customers c ON o.customer_id = c.customer_id
-        LEFT JOIN employees e ON o.employee_id = e.employee_id
-        ORDER BY o.order_timestamp DESC
-    ''').fetchall()
-    conn.close()
-    return render_template('orders.html', orders=orders)
-
-if __name__ == '__main__':
-    app.run(debug=True)
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5>Quick Actions</h5>
+            </div>
+            <div class="card-body">
+                <div class="d-grid gap-2">
+                    <a href="{{ url_for('orders') }}" class="btn btn-primary">View All Orders</a>
+                    <a href="{{ url_for('menu') }}" class="btn btn-outline-primary">Browse Menu</a>
+                    <a href="{{ url_for('customers') }}" class="btn btn-outline-secondary">Manage Customers</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
