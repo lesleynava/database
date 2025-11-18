@@ -1,72 +1,511 @@
-from flask import Flask, render_template
+from flask import Flask, render_template, request, redirect, url_for, flash, session
 import sqlite3
+from datetime import datetime
+import hashlib
 
 app = Flask(__name__)
-app.secret_key = 'your_secret_key_here'
+app.secret_key = 'your_secret_key_here'  # Change this to a random secret key
+
+# Hardcoded users for demonstration
+USERS = {
+    'admin': {
+        'password': '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',  # 'password' hashed
+        'role': 'admin'
+    },
+    'manager': {
+        'password': '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',  # 'password' hashed
+        'role': 'manager'
+    },
+    'staff': {
+        'password': '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',  # 'password' hashed
+        'role': 'staff'
+    }
+}
 
 def get_db_connection():
-    """Create and return a database connection"""
     conn = sqlite3.connect('test.db')
-    conn.row_factory = sqlite3.Row  # This enables name-based access to columns
+    conn.row_factory = sqlite3.Row
     return conn
 
+def hash_password(password):
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def login_required(f):
+    from functools import wraps
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user' not in session:
+            flash('Please log in to access this page.', 'error')
+            return redirect(url_for('login'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+def admin_required(f):
+    from functools import wraps
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user' not in session or session.get('role') != 'admin':
+            flash('Admin access required.', 'error')
+            return redirect(url_for('index'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    # If user is already logged in, redirect to index
+    if 'user' in session:
+        return redirect(url_for('index'))
+    
+    if request.method == 'POST':
+        username = request.form['username']
+        password = request.form['password']
+        hashed_password = hash_password(password)
+        
+        # Check if user exists and password matches
+        if username in USERS and USERS[username]['password'] == hashed_password:
+            session['user'] = username
+            session['role'] = USERS[username]['role']
+            flash(f'Welcome back, {username}!', 'success')
+            return redirect(url_for('index'))
+        else:
+            flash('Invalid username or password', 'error')
+    
+    return render_template('login.html')
+
+@app.route('/logout')
+def logout():
+    session.clear()
+    flash('You have been logged out successfully.', 'success')
+    return redirect(url_for('login'))
+
 @app.route('/')
+@login_required
 def index():
     conn = get_db_connection()
     
-    # Get basic counts for dashboard
-    customer_count = conn.execute('SELECT COUNT(*) as count FROM customers').fetchone()['count']
-    employee_count = conn.execute('SELECT COUNT(*) as count FROM employees').fetchone()['count']
-    order_count = conn.execute('SELECT COUNT(*) as count FROM orders').fetchone()['count']
-    menu_count = conn.execute('SELECT COUNT(*) as count FROM menu_items').fetchone()['count']
+    # Get counts for dashboard
+    counts = conn.execute('''
+        SELECT 'customers' as table_name, COUNT(*) as count FROM customers
+        UNION ALL SELECT 'employees', COUNT(*) FROM employees
+        UNION ALL SELECT 'orders', COUNT(*) FROM orders
+        UNION ALL SELECT 'menu_items', COUNT(*) FROM menu_items
+    ''').fetchall()
+    
+    # Get recent orders
+    recent_orders = conn.execute('''
+        SELECT o.order_id, o.order_timestamp, 
+               c.first_name || ' ' || c.last_name AS customer_name,
+               e.first_name || ' ' || e.last_name AS employee_name,
+               o.total_amount
+        FROM orders o
+        LEFT JOIN customers c ON o.customer_id = c.customer_id
+        LEFT JOIN employees e ON o.employee_id = e.employee_id
+        ORDER BY o.order_timestamp DESC
+        LIMIT 5
+    ''').fetchall()
     
     conn.close()
     
     return render_template('index.html', 
-                         customer_count=customer_count,
-                         employee_count=employee_count,
-                         order_count=order_count,
-                         menu_count=menu_count)
-
-@app.route('/login')
-def login():
-    return render_template('login.html')
-
-@app.route('/customers')
-def customers():
-    conn = get_db_connection()
-    customers = conn.execute('SELECT * FROM customers ORDER BY last_name, first_name').fetchall()
-    conn.close()
-    return render_template('customers.html', customers=customers)
-
-@app.route('/employees')
-def employees():
-    conn = get_db_connection()
-    employees = conn.execute('SELECT * FROM employees ORDER BY role, last_name, first_name').fetchall()
-    conn.close()
-    return render_template('employees.html', employees=employees)
-
-@app.route('/menu')
-def menu():
-    conn = get_db_connection()
-    menu_items = conn.execute('SELECT * FROM menu_items ORDER BY category, item_name').fetchall()
-    conn.close()
-    return render_template('menu.html', menu_items=menu_items)
+                         counts=counts, 
+                         recent_orders=recent_orders,
+                         username=session.get('user'))
 
 @app.route('/orders')
+@login_required
 def orders():
     conn = get_db_connection()
+    
     orders = conn.execute('''
+        SELECT o.order_id, o.order_timestamp, o.total_amount, o.payment_method,
+               c.first_name || ' ' || c.last_name AS customer_name,
+               c.customer_id,
+               e.first_name || ' ' || e.last_name AS employee_name,
+               e.employee_id
+        FROM orders o
+        LEFT JOIN customers c ON o.customer_id = c.customer_id
+        LEFT JOIN employees e ON o.employee_id = e.employee_id
+        ORDER BY o.order_timestamp DESC
+    ''').fetchall()
+    
+    # Get customers and employees for dropdowns
+    customers = conn.execute('SELECT customer_id, first_name, last_name FROM customers ORDER BY first_name, last_name').fetchall()
+    employees = conn.execute('SELECT employee_id, first_name, last_name FROM employees ORDER BY first_name, last_name').fetchall()
+    menu_items = conn.execute('SELECT item_id, item_name, category, base_price FROM menu_items ORDER BY category, item_name').fetchall()
+    
+    conn.close()
+    return render_template('orders.html', orders=orders, customers=customers, employees=employees, menu_items=menu_items)
+
+@app.route('/order/<int:order_id>')
+@login_required
+def order_details(order_id):
+    conn = get_db_connection()
+    
+    # Get order header
+    order = conn.execute('''
         SELECT o.*, 
                c.first_name || ' ' || c.last_name AS customer_name,
                e.first_name || ' ' || e.last_name AS employee_name
         FROM orders o
         LEFT JOIN customers c ON o.customer_id = c.customer_id
         LEFT JOIN employees e ON o.employee_id = e.employee_id
-        ORDER BY o.order_timestamp DESC
-    ''').fetchall()
+        WHERE o.order_id = ?
+    ''', (order_id,)).fetchone()
+    
+    # Get order items
+    items = conn.execute('''
+        SELECT od.*, mi.item_name, mi.category, mi.base_price
+        FROM order_details od
+        JOIN menu_items mi ON od.item_id = mi.item_id
+        WHERE od.order_id = ?
+    ''', (order_id,)).fetchall()
+    
     conn.close()
-    return render_template('orders.html', orders=orders)
+    return render_template('order_details.html', order=order, items=items)
+
+@app.route('/customers')
+@login_required
+def customers():
+    conn = get_db_connection()
+    
+    customers = conn.execute('''
+        SELECT *, (first_name || ' ' || last_name) as full_name
+        FROM customers
+        ORDER BY last_name, first_name
+    ''').fetchall()
+    
+    conn.close()
+    return render_template('customers.html', customers=customers)
+
+@app.route('/customer/add', methods=['GET', 'POST'])
+@login_required
+def add_customer():
+    if request.method == 'POST':
+        first_name = request.form['first_name']
+        last_name = request.form['last_name']
+        phone_number = request.form['phone_number']
+        reward_points = request.form.get('reward_points', 0)
+        
+        conn = get_db_connection()
+        try:
+            conn.execute('''
+                INSERT INTO customers (first_name, last_name, phone_number, reward_points)
+                VALUES (?, ?, ?, ?)
+            ''', (first_name, last_name, phone_number, reward_points))
+            conn.commit()
+            flash('Customer added successfully!', 'success')
+        except Exception as e:
+            flash(f'Error adding customer: {str(e)}', 'error')
+        finally:
+            conn.close()
+        return redirect(url_for('customers'))
+    
+    return render_template('customer_form.html', customer=None)
+
+@app.route('/customer/edit/<int:customer_id>', methods=['GET', 'POST'])
+@login_required
+def edit_customer(customer_id):
+    conn = get_db_connection()
+    
+    if request.method == 'POST':
+        first_name = request.form['first_name']
+        last_name = request.form['last_name']
+        phone_number = request.form['phone_number']
+        reward_points = request.form.get('reward_points', 0)
+        
+        try:
+            conn.execute('''
+                UPDATE customers 
+                SET first_name = ?, last_name = ?, phone_number = ?, reward_points = ?
+                WHERE customer_id = ?
+            ''', (first_name, last_name, phone_number, reward_points, customer_id))
+            conn.commit()
+            flash('Customer updated successfully!', 'success')
+        except Exception as e:
+            flash(f'Error updating customer: {str(e)}', 'error')
+        finally:
+            conn.close()
+        return redirect(url_for('customers'))
+    
+    customer = conn.execute('SELECT * FROM customers WHERE customer_id = ?', (customer_id,)).fetchone()
+    conn.close()
+    return render_template('customer_form.html', customer=customer)
+
+@app.route('/customer/delete/<int:customer_id>', methods=['POST'])
+@login_required
+def delete_customer(customer_id):
+    conn = get_db_connection()
+    try:
+        conn.execute('DELETE FROM customers WHERE customer_id = ?', (customer_id,))
+        conn.commit()
+        flash('Customer deleted successfully!', 'success')
+    except Exception as e:
+        flash(f'Error deleting customer: {str(e)}', 'error')
+    finally:
+        conn.close()
+    return redirect(url_for('customers'))
+
+@app.route('/employees')
+@login_required
+def employees():
+    conn = get_db_connection()
+    
+    employees = conn.execute('''
+        SELECT *, (first_name || ' ' || last_name) as full_name
+        FROM employees
+        ORDER BY role, last_name, first_name
+    ''').fetchall()
+    
+    conn.close()
+    return render_template('employees.html', employees=employees)
+
+@app.route('/employee/add', methods=['GET', 'POST'])
+@login_required
+def add_employee():
+    if request.method == 'POST':
+        first_name = request.form['first_name']
+        last_name = request.form['last_name']
+        role = request.form['role']
+        
+        conn = get_db_connection()
+        try:
+            conn.execute('''
+                INSERT INTO employees (first_name, last_name, role)
+                VALUES (?, ?, ?)
+            ''', (first_name, last_name, role))
+            conn.commit()
+            flash('Employee added successfully!', 'success')
+        except Exception as e:
+            flash(f'Error adding employee: {str(e)}', 'error')
+        finally:
+            conn.close()
+        return redirect(url_for('employees'))
+    
+    return render_template('employee_form.html', employee=None)
+
+@app.route('/employee/edit/<int:employee_id>', methods=['GET', 'POST'])
+@login_required
+def edit_employee(employee_id):
+    conn = get_db_connection()
+    
+    if request.method == 'POST':
+        first_name = request.form['first_name']
+        last_name = request.form['last_name']
+        role = request.form['role']
+        
+        try:
+            conn.execute('''
+                UPDATE employees 
+                SET first_name = ?, last_name = ?, role = ?
+                WHERE employee_id = ?
+            ''', (first_name, last_name, role, employee_id))
+            conn.commit()
+            flash('Employee updated successfully!', 'success')
+        except Exception as e:
+            flash(f'Error updating employee: {str(e)}', 'error')
+        finally:
+            conn.close()
+        return redirect(url_for('employees'))
+    
+    employee = conn.execute('SELECT * FROM employees WHERE employee_id = ?', (employee_id,)).fetchone()
+    conn.close()
+    return render_template('employee_form.html', employee=employee)
+
+@app.route('/employee/delete/<int:employee_id>', methods=['POST'])
+@login_required
+def delete_employee(employee_id):
+    conn = get_db_connection()
+    try:
+        conn.execute('DELETE FROM employees WHERE employee_id = ?', (employee_id,))
+        conn.commit()
+        flash('Employee deleted successfully!', 'success')
+    except Exception as e:
+        flash(f'Error deleting employee: {str(e)}', 'error')
+    finally:
+        conn.close()
+    return redirect(url_for('employees'))
+
+@app.route('/menu')
+@login_required
+def menu():
+    category = request.args.get('category', 'All')
+    conn = get_db_connection()
+    
+    if category == 'All':
+        menu_items = conn.execute('''
+            SELECT * FROM menu_items 
+            ORDER BY category, item_name
+        ''').fetchall()
+    else:
+        menu_items = conn.execute('''
+            SELECT * FROM menu_items 
+            WHERE category = ?
+            ORDER BY item_name
+        ''', (category,)).fetchall()
+    
+    categories = conn.execute('''
+        SELECT DISTINCT category FROM menu_items ORDER BY category
+    ''').fetchall()
+    
+    conn.close()
+    return render_template('menu.html', 
+                         menu_items=menu_items, 
+                         categories=categories, 
+                         current_category=category)
+
+@app.route('/menu_item/add', methods=['GET', 'POST'])
+@login_required
+def add_menu_item():
+    if request.method == 'POST':
+        item_name = request.form['item_name']
+        category = request.form['category']
+        base_price = request.form['base_price']
+        current_stock = request.form.get('current_stock', 0)
+        
+        conn = get_db_connection()
+        try:
+            conn.execute('''
+                INSERT INTO menu_items (item_name, category, base_price, current_stock)
+                VALUES (?, ?, ?, ?)
+            ''', (item_name, category, base_price, current_stock))
+            conn.commit()
+            flash('Menu item added successfully!', 'success')
+        except Exception as e:
+            flash(f'Error adding menu item: {str(e)}', 'error')
+        finally:
+            conn.close()
+        return redirect(url_for('menu'))
+    
+    return render_template('menu_item_form.html', menu_item=None)
+
+@app.route('/menu_item/edit/<int:item_id>', methods=['GET', 'POST'])
+@login_required
+def edit_menu_item(item_id):
+    conn = get_db_connection()
+    
+    if request.method == 'POST':
+        item_name = request.form['item_name']
+        category = request.form['category']
+        base_price = request.form['base_price']
+        current_stock = request.form.get('current_stock', 0)
+        
+        try:
+            conn.execute('''
+                UPDATE menu_items 
+                SET item_name = ?, category = ?, base_price = ?, current_stock = ?
+                WHERE item_id = ?
+            ''', (item_name, category, base_price, current_stock, item_id))
+            conn.commit()
+            flash('Menu item updated successfully!', 'success')
+        except Exception as e:
+            flash(f'Error updating menu item: {str(e)}', 'error')
+        finally:
+            conn.close()
+        return redirect(url_for('menu'))
+    
+    menu_item = conn.execute('SELECT * FROM menu_items WHERE item_id = ?', (item_id,)).fetchone()
+    conn.close()
+    return render_template('menu_item_form.html', menu_item=menu_item)
+
+@app.route('/menu_item/delete/<int:item_id>', methods=['POST'])
+@login_required
+def delete_menu_item(item_id):
+    conn = get_db_connection()
+    try:
+        conn.execute('DELETE FROM menu_items WHERE item_id = ?', (item_id,))
+        conn.commit()
+        flash('Menu item deleted successfully!', 'success')
+    except Exception as e:
+        flash(f'Error deleting menu item: {str(e)}', 'error')
+    finally:
+        conn.close()
+    return redirect(url_for('menu'))
+
+@app.route('/add_order', methods=['POST'])
+@login_required
+def add_order():
+    if request.method == 'POST':
+        customer_id = request.form['customer_id']
+        employee_id = request.form['employee_id']
+        payment_method = request.form['payment_method']
+        
+        # Get order items from form
+        item_ids = request.form.getlist('item_id[]')
+        quantities = request.form.getlist('quantity[]')
+        customizations = request.form.getlist('customization[]')
+        
+        conn = get_db_connection()
+        try:
+            # Calculate total amount from items
+            total_amount = 0
+            order_items = []
+            
+            for i in range(len(item_ids)):
+                if item_ids[i] and quantities[i] and int(quantities[i]) > 0:
+                    # Get item price
+                    menu_item = conn.execute(
+                        'SELECT base_price FROM menu_items WHERE item_id = ?',
+                        (item_ids[i],)
+                    ).fetchone()
+                    
+                    if menu_item:
+                        quantity = int(quantities[i])
+                        price = menu_item['base_price']
+                        item_total = quantity * price
+                        total_amount += item_total
+                        
+                        order_items.append({
+                            'item_id': item_ids[i],
+                            'quantity': quantity,
+                            'price': price,
+                            'customization': customizations[i]
+                        })
+            
+            if not order_items:
+                flash('Error: Order must have at least one item', 'error')
+                return redirect(url_for('orders'))
+            
+            # Insert order
+            cursor = conn.execute('''
+                INSERT INTO orders (order_timestamp, total_amount, payment_method, customer_id, employee_id)
+                VALUES (?, ?, ?, ?, ?)
+            ''', (datetime.now(), total_amount, payment_method, customer_id, employee_id))
+            
+            order_id = cursor.lastrowid
+            
+            # Insert order details
+            for item in order_items:
+                conn.execute('''
+                    INSERT INTO order_details (order_id, item_id, quantity, price_at_sale, customization)
+                    VALUES (?, ?, ?, ?, ?)
+                ''', (order_id, item['item_id'], item['quantity'], item['price'], item['customization']))
+            
+            conn.commit()
+            flash(f'Order #{order_id} added successfully!', 'success')
+        except Exception as e:
+            conn.rollback()
+            flash(f'Error adding order: {str(e)}', 'error')
+        finally:
+            conn.close()
+    
+    return redirect(url_for('orders'))
+
+@app.route('/order/delete/<int:order_id>', methods=['POST'])
+@login_required
+def delete_order(order_id):
+    conn = get_db_connection()
+    try:
+        # Delete order details first (due to foreign key constraints)
+        conn.execute('DELETE FROM order_details WHERE order_id = ?', (order_id,))
+        # Then delete the order
+        conn.execute('DELETE FROM orders WHERE order_id = ?', (order_id,))
+        conn.commit()
+        flash('Order deleted successfully!', 'success')
+    except Exception as e:
+        flash(f'Error deleting order: {str(e)}', 'error')
+    finally:
+        conn.close()
+    return redirect(url_for('orders'))
 
 if __name__ == '__main__':
     app.run(debug=True)
