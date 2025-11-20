@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1 class="mb-4">Employees</h1>
+
+<div class="card">
+    <div class="card-header">
+        <h5 class="mb-0">All Employees</h5>
+    </div>
+    <div class="card-body">
+        {% if employees %}
+        <div class="table-responsive">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Role</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for employee in employees %}
+                    <tr>
+                        <td>{{ employee.employee_id }}</td>
+                        <td>{{ employee.full_name }}</td>
+                        <td>
+                            <span class="badge 
+                                {% if employee.role == 'Manager' %}bg-danger
+                                {% elif employee.role == 'Barista' %}bg-primary
+                                {% elif employee.role == 'Shift Lead' %}bg-warning
+                                {% else %}bg-secondary{% endif %}">
+                                {{ employee.role }}
+                            </span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-muted">No employees found.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
