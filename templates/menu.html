@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1 class="mb-4">Menu</h1>
+
+<div class="card">
+    <div class="card-header">
+        <div class="d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">Menu Items</h5>
+            <div>
+                <select class="form-select" onchange="location = this.value;">
+                    <option value="{{ url_for('menu', category='All') }}" 
+                            {% if current_category == 'All' %}selected{% endif %}>All Categories</option>
+                    {% for category in categories %}
+                    <option value="{{ url_for('menu', category=category.category) }}"
+                            {% if current_category == category.category %}selected{% endif %}>
+                        {{ category.category }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+    </div>
+    <div class="card-body">
+        {% if menu_items %}
+        <div class="row">
+            {% for item in menu_items %}
+            <div class="col-md-6 mb-3">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <h5 class="card-title">{{ item.item_name }}</h5>
+                                <span class="badge bg-info">{{ item.category }}</span>
+                            </div>
+                            <h4 class="text-primary">${{ "%.2f"|format(item.base_price) }}</h4>
+                        </div>
+                        <p class="card-text mt-2">
+                            <small class="text-muted">
+                                Current Stock: {{ item.current_stock }}
+                            </small>
+                        </p>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-muted">No menu items found.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
